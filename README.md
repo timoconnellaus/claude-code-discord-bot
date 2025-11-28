@@ -6,7 +6,7 @@ A Discord bot that runs Claude Code sessions on different projects based on Disc
 
 ## Quickstart
 
-1. Install [Bun](https://bun.sh/) and [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)
+1. Install [Bun](https://bun.sh/), [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code), and [Beads](https://github.com/steveyegge/beads) (optional)
 2. Create a Discord bot at [Discord Developer Portal](https://discord.com/developers/applications)
 3. Clone and setup:
    ```bash
@@ -26,8 +26,10 @@ A Discord bot that runs Claude Code sessions on different projects based on Disc
 
 - **Channel-based project mapping**: Each Discord channel corresponds to a folder (e.g., `#my-project` → `/path/to/repos/my-project`)
 - **Persistent sessions**: Sessions are maintained per channel and automatically resume
-- **Real-time streaming**: See Claude Code's tool usage and responses as they happen
-- **Activity logging**: Shows up to 20 lines of activity including tool calls with parameters
+- **Live progress updates**: Single message that updates in real-time showing current status, latest response, and recent tools
+- **Automatic screenshots**: Detects localhost URLs and automatically captures/posts screenshots of web apps
+- **Beads task tracking**: Deep integration with Beads issue tracker for managing complex tasks and dependencies
+- **MCP tool permissions**: Interactive approval for MCP tools with 5-minute timeout
 - **Slash commands**: Use `/clear` to reset a session
 
 ## Setup Instructions
@@ -125,10 +127,13 @@ In your Discord server, create channels for each repository:
 
 ```bash
 # Start the bot
-bun run src/index.ts
-
-# Or use the npm script
 bun start
+
+# Start in background (recommended for production)
+nohup bun run src/index.ts > bot.log 2>&1 &
+
+# Restart the bot (safely stops and restarts)
+bun run restart
 ```
 
 **Important**: Do not use hot reload (`bun --hot`) as it can cause issues with process management and spawn multiple Claude processes.
@@ -139,31 +144,180 @@ Bot is ready! Logged in as Claude Code Bot#1234
 Successfully registered application commands.
 ```
 
+### Managing the Bot
+
+**Restarting the bot:**
+```bash
+bun run restart
+```
+This script safely stops any running bot instance and immediately starts a new one. Logs are written to `bot.log`.
+
+**Viewing logs:**
+```bash
+tail -f bot.log
+```
+
+**Stopping the bot:**
+```bash
+# Find the bot process
+ps aux | grep "bun run src/index.ts"
+
+# Kill it
+kill <PID>
+```
+
 ## Usage
 
-Type any message in a channel that corresponds to a repository folder. The bot will run Claude Code with your message as the prompt and stream the results.
+Type any message in a channel that corresponds to a repository folder. The bot will run Claude Code with your message as the prompt and show live progress updates.
+
+**Progress Updates**: The bot creates a single message that updates in real-time showing:
+- 🚀 Working directory, model, and available tools
+- 💬 Latest assistant response (most recent 200 characters)
+- 🔧 Recent tool calls with status indicators (⏳ running, ✅ completed, ❌ failed)
+- Final status: ✅ Session Complete, ❌ Session Failed, or ⏰ Timeout
+
+**Notifications**: The bot will @mention you when:
+- ✅ A session completes successfully
+- ❌ A session fails or encounters an error
+- ⏰ A session times out (after 30 minutes)
+
+**MCP Permissions**: When Claude Code requests permission to use an MCP tool, the bot will:
+- Post a permission request message with tool details
+- Wait up to 5 minutes for you to react with ✅ (approve) or ❌ (deny)
+- Auto-deny if no response within the timeout period
+- Delete the permission message after you respond to keep chat clean
+
+**Automatic Screenshots**: When Claude mentions a localhost URL, the bot will:
+- Automatically detect URLs like `localhost:3000`, `http://localhost:8080/path`, `127.0.0.1:5000`
+- Wait 3 seconds for the server to be ready
+- Launch a headless browser and capture a screenshot
+- Post the screenshot to Discord with the URL
+- Supported formats: `localhost:PORT`, `127.0.0.1:PORT`, `0.0.0.0:PORT`, `http://localhost:PORT/path`
+
+**Beads Task Tracking**: Claude Code can use Beads tools to manage complex tasks:
+- `beads_init` - Initialize Beads in project directory
+- `beads_create` - Create issues with priorities and types
+- `beads_list` - List and filter issues
+- `beads_update` - Update issue status, priority, or description
+- `beads_ready` - Show issues ready to work on (no blockers)
+- `beads_blocked` - Show blocked issues
+- `beads_dep_add` - Create dependencies (blocks, related, parent, discovered)
+- `beads_stats` - View project statistics
+- All Beads data is git-versioned in `.beads/` directory
 
 ### Commands
 
 - **Any message**: Runs Claude Code with your message as the prompt
+- **stop**: Stops the currently running Claude Code process in the channel
 - **/clear**: Resets the current channel's session (starts fresh next time)
 
 ### Example
 
 ```
 You: hello
-Bot: 🔧 LS (path: .)
-     🔧 Read (file_path: ./package.json)
+
+Bot: 🚀 Claude Code
+
+     Working Directory: /path/to/repos/my-project
+     Model: claude-sonnet-4-5-20250929
+     Tools: 15 available
+
+     Latest Response:
      Hello! I can see this is a Node.js project. What would you like to work on?
-     ✅ Completed (3 turns)
+
+     Recent Tools:
+     ✅ Glob (pattern=**/*.ts)
+     ✅ Read (file_path=./package.json)
+
+[Message updates in real-time as Claude works, then final status:]
+
+Bot: ✅ Session Complete
+
+     Working Directory: /path/to/repos/my-project
+     Model: claude-sonnet-4-5-20250929
+     Tools: 15 available
+
+     Latest Response:
+     Task completed
+
+     Completed in 3 turns
+
+     Recent Tools:
+     ✅ Glob (pattern=**/*.ts)
+     ✅ Read (file_path=./package.json)
+
+@YourUsername
 ```
 
 ## How It Works
 
 - Each Discord channel maps to a folder: `#my-project` → `/path/to/repos/my-project`
 - Sessions persist per channel and automatically resume
-- Shows real-time tool usage and responses
+- Single progress message updates in real-time (no spam!)
+- Shows latest response, recent tools, and current status
+- @mentions you only when input needed or task completes
 - Only responds to the configured `ALLOWED_USER_ID`
+
+## Development
+
+### Running Tests
+
+```bash
+# Run all tests
+bun run test:run
+
+# Run tests in watch mode
+bun test
+
+# Run tests with coverage report
+bun run test:coverage
+```
+
+### Test Coverage
+
+Current test coverage (excluding MCP integration modules):
+
+- **Overall**: 50.69%
+- **database.ts**: 100% ✅
+- **config.ts**: 100% ✅
+- **shell.ts**: 93.58% ✅
+- **commands.ts**: 76.19%
+- **manager.ts**: 36.79%
+- **client.ts**: 28.46%
+
+Coverage focuses on unit-testable modules. MCP modules are excluded as they require full integration testing with Claude Code CLI and Discord bot running.
+
+### Process Exit Code Handling
+
+The bot properly handles Claude Code process exit codes:
+- **Exit code 0**: Normal successful completion
+- **Exit code 143**: SIGTERM shutdown (also treated as normal)
+- **Other codes**: Displayed as errors in Discord
+
+The bot no longer manually terminates Claude Code processes. It lets them exit naturally when tasks complete.
+
+## Troubleshooting
+
+### Claude Code Hooks
+
+If you have Claude Code hooks configured (e.g., audio notifications in `~/.claude/settings.json`), they may interfere with the Discord bot. The bot automatically sets `CLAUDE_DISABLE_HOOKS=1` when spawning Claude processes.
+
+To make your hooks respect this, add a check at the beginning of your hook scripts:
+
+```bash
+#!/bin/bash
+# Example: ~/.claude/claude-sound-notification.sh
+
+# Skip hook if running from Discord bot
+if [ "$CLAUDE_DISABLE_HOOKS" = "1" ]; then
+  exit 0
+fi
+
+# Your existing hook code (e.g., play sound)
+mplayer -really-quiet /path/to/sound.mp3
+```
+
+This ensures hooks run normally in your terminal but are skipped when using the Discord bot.
 
 For detailed setup instructions, troubleshooting, and development information, see [CONTRIBUTING.md](CONTRIBUTING.md).
 

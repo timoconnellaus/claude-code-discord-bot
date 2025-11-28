@@ -32,7 +32,9 @@ export function buildClaudeCommand(
     "--output-format",
     "stream-json",
     "--model",
-    "sonnet",
+    "claude-sonnet-4-5-20250929", // Latest Sonnet 4.5
+    "--permission-mode",
+    "acceptEdits", // Automatically accept edits without prompting
     "-p",
     escapedPrompt,
     "--verbose",
@@ -41,9 +43,9 @@ export function buildClaudeCommand(
   // Add session-specific MCP configuration
   commandParts.push("--mcp-config", sessionMcpConfigPath);
   commandParts.push("--permission-prompt-tool", "mcp__discord-permissions__approve_tool");
-  
+
   // Add allowed tools - we'll let the MCP server handle permissions
-  commandParts.push("--allowedTools", "mcp__discord-permissions");
+  commandParts.push("--allowedTools", "mcp__discord-permissions,mcp__beads");
 
   if (sessionId) {
     commandParts.splice(3, 0, "--resume", sessionId);
@@ -62,7 +64,8 @@ function createSessionMcpConfig(discordContext?: DiscordContext): string {
   
   const baseDir = path.dirname(path.dirname(__dirname)); // Go up to project root
   const bridgeScriptPath = path.join(baseDir, 'mcp-bridge.cjs');
-  
+  const beadsServerPath = path.join(baseDir, 'dist', 'beads-server.js');
+
   // Create MCP config with hardcoded environment variables
   const mcpConfig = {
     mcpServers: {
@@ -70,11 +73,16 @@ function createSessionMcpConfig(discordContext?: DiscordContext): string {
         command: "node",
         args: [bridgeScriptPath],
         env: {
+          MCP_SERVER_PORT: process.env.MCP_SERVER_PORT || "3001",
           DISCORD_CHANNEL_ID: discordContext?.channelId || "unknown",
-          DISCORD_CHANNEL_NAME: discordContext?.channelName || "unknown", 
+          DISCORD_CHANNEL_NAME: discordContext?.channelName || "unknown",
           DISCORD_USER_ID: discordContext?.userId || "unknown",
           DISCORD_MESSAGE_ID: discordContext?.messageId || ""
         }
+      },
+      "beads": {
+        command: "node",
+        args: [beadsServerPath]
       }
     }
   };
